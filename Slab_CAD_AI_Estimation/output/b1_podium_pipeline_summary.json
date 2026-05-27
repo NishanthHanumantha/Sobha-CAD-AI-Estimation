@@ -1,0 +1,13 @@
+{
+  "section_id": "b1_podium",
+  "label": "Basement- 01Podium Slab Quantity",
+  "generated_on": "2026-05-27 13:12:26",
+  "cad_only_binding": true,
+  "slab_count": 52,
+  "tags_bound": 52,
+  "length_match_count": 1,
+  "concrete_match_count": 1,
+  "average_confidence_pct": 57.6,
+  "ai_agent": "Cursor Coding Agent",
+  "ai_model": "Codex 5.3"
+}
