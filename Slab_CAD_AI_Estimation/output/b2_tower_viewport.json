@@ -1,0 +1,16 @@
+{
+  "section_id": "b2_tower",
+  "label": "Basement 02 Tower Slab  Quantity",
+  "title": "{\\fSwis721 LtCn BT|b1|i0|c0|p34;\\LSEWRI BASEMENT 02 FLOOR FRAMING PLAN }",
+  "title_xy_mm": [
+    32264984.33053628,
+    -21586030.6811914
+  ],
+  "bounds_mm": {
+    "xmin": 32027800.06298623,
+    "ymin": -21851028.27706194,
+    "xmax": 32939986.92512457,
+    "ymax": -20786596.90670302
+  },
+  "cad_only": true
+}

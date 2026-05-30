@@ -1,0 +1,16 @@
+{
+  "section_id": "b1_podium",
+  "label": "Basement- 01Podium Slab Quantity",
+  "title": "{\\fSwis721 LtCn BT|b1|i0|c0|p34;\\LSEWRI BASEMENT 01 FLOOR FRAMING PLAN }",
+  "title_xy_mm": [
+    32264162.06921442,
+    -21491603.3043721
+  ],
+  "bounds_mm": {
+    "xmin": 32027800.06298623,
+    "ymin": -21851028.27706194,
+    "xmax": 32939986.92512457,
+    "ymax": -20700856.85803276
+  },
+  "cad_only": true
+}

@@ -1,31 +1,45 @@
-# Sobha Slab CAD Estimation
+# Sobha-CAD-AI-Estimation
 
-Project is organized into two frozen snapshots:
+Sobha slab framing: DXF → concrete & shuttering take-off (Excel), with optional DeepSeek LLM assist and a local web tool.
 
-| Folder | When | Use for |
-|--------|------|---------|
-| **[SlabVersion1/](SlabVersion1/)** | Through 2026-05-27 | Sobha template fill, LLM mapping, hybrid/CAD pipeline |
-| **[SlabVersion2/](SlabVersion2/)** | 2026-05-28 (current) | + estimator expected-layout fill (`estimator_align.py`) |
+## Version folders
 
-See **[SLAB_VERSIONS.md](SLAB_VERSIONS.md)** for layout and maintenance scripts.
+| Folder | Notes |
+|--------|--------|
+| **SlabVersion1/** | Template fill, LLM mapping, hybrid/CAD pipeline |
+| **SlabVersion2/** | + estimator expected-layout fill |
+| **SlabVersion3/** | DXF-only pipeline, flowchart docs |
+| **SlabVersion4/** | **Current** — DeepSeek LLM, panel polygonizer, web UI, area fix, 2dp reporting |
 
-## Quick start (current / V2)
+See **[SLAB_VERSIONS.md](SLAB_VERSIONS.md)** for layout details.
+
+Legacy snapshot on GitHub: **[Slab_CAD_AI_Estimation/](Slab_CAD_AI_Estimation/)** (earlier B2 slab template workflow).
+
+## Quick start (SlabVersion4)
 
 ```powershell
-cd SlabVersion2
+cd SlabVersion4
 $env:PYTHONPATH="src"
-python src/run_b2_slab_estimation.py --write-into-expected-template --calibrate-against "Expected Output for Comparision\Slab-02.xlsx"
+python src/run_b2_slab_estimation.py --dxf-only --use-llm `
+  --dxf "data reference\Slab\Slab -04 Test.dxf" `
+  --output "OutputS4_Test_LLM_V4\estimate.xlsx"
 ```
 
-Outputs: `SlabVersion2/Output2/`  
-V1 outputs: `SlabVersion1/Output1/`
+Web tool:
 
-## Secrets
+```powershell
+python webapp/app.py
+# open http://127.0.0.1:5000
+```
 
-Keep `GEMINI_API_KEY` in **this folder’s** `.env` only (not copied into version snapshots).
+## What is NOT in Git (keep locally)
 
-## Docs inside each version
+- `.env` (API keys)
+- `Output*/` / `Outputs*/` (generated Excel)
+- `data reference/**/*.dxf` (reference drawings; some exceed GitHub size limits)
 
-- `SlabVersion2/Code Explanation.md`
-- `SlabVersion2/Estimation core code.md`
-- `docs/SlabVersion1/` and `docs/SlabVersion2/` under each snapshot’s `docs/` folder
+## Docs (SlabVersion4)
+
+- `docs/Slab_Estimation_Flowchart.docx`
+- `docs/Slab_Estimator_Frontend_Guide.docx`
+- `docs/Slab_Estimate_Output_Headers.docx`
