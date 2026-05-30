@@ -1,0 +1,2 @@
+cd SlabVersion3
+$env:PYTHONPATH="src"

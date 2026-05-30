@@ -1,0 +1,397 @@
+"""
+Optional DeepSeek LLM helper for the slab estimator (SlabVersion4).
+
+This module is a *scaffold*: it is fully standalone and is NOT wired into the
+estimation pipeline yet. It exists so the three planned LLM-assisted features
+can be built and tested in isolation, and enabled later behind a flag.
+
+Design rules (must hold for every helper here):
+  * The LLM only ever touches TEXT / NAMING / ASSUMPTIONS - never geometry,
+    areas, volumes, or quantities. Those stay 100% deterministic Python.
+  * Every LLM suggestion carries a confidence and a `needs_confirmation` flag,
+    so the caller can pause and ask the user before trusting it.
+  * Nothing here raises if the API key is missing; callers check
+    `is_configured()` first and fall back to the deterministic pipeline.
+
+Transport: DeepSeek is OpenAI-API-compatible, so we POST directly to
+`/chat/completions` with urllib (matching llm_mapper.py's style - no new
+dependency, no `openai` package required).
+
+Setup:
+  setx DEEPSEEK_API_KEY "sk-..."     # Windows (new shell afterwards)
+  optional: setx DEEPSEEK_MODEL "deepseek-v4-pro"   # default is deepseek-v4-flash
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+API_KEY_ENV = "DEEPSEEK_API_KEY"
+MODEL_ENV = "DEEPSEEK_MODEL"
+# `deepseek-v4-flash` is the current economical V4 model - ideal for our short,
+# structured text/naming/typo tasks (JSON mode + tool calling, ~6x cheaper than
+# v4-pro). The legacy `deepseek-chat` alias retires 2026-07-24, so we default to
+# the V4 name. Override with the DEEPSEEK_MODEL env var (e.g. "deepseek-v4-pro").
+DEFAULT_MODEL = "deepseek-v4-flash"
+
+# Below this model-reported confidence, a suggestion must be confirmed by a human.
+DEFAULT_CONFIDENCE_THRESHOLD = 0.8
+
+
+class DeepSeekError(RuntimeError):
+    """Raised for unrecoverable DeepSeek API problems (auth, billing, bad response)."""
+
+
+_dotenv_loaded = False
+
+
+def _load_dotenv_once() -> None:
+    """Load KEY=VALUE pairs from a `.env` file into os.environ (once).
+
+    Walks up from this file and the cwd to find the first `.env`, so the key can
+    live in the project-root .env (matching the existing GEMINI setup). Existing
+    environment variables always win and are never overwritten. No dependency on
+    python-dotenv.
+    """
+    global _dotenv_loaded
+    if _dotenv_loaded:
+        return
+    _dotenv_loaded = True
+
+    seen: set[Path] = set()
+    search_roots = [Path.cwd(), Path(__file__).resolve()]
+    for start in search_roots:
+        for d in [start, *start.parents]:
+            candidate = d / ".env"
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            if not candidate.is_file():
+                continue
+            try:
+                for line in candidate.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, _, val = line.partition("=")
+                    key = key.strip()
+                    val = val.strip().strip('"').strip("'")
+                    if key and key not in os.environ:
+                        os.environ[key] = val
+            except OSError:
+                continue
+
+
+def api_key() -> str:
+    _load_dotenv_once()
+    return os.getenv(API_KEY_ENV, "").strip()
+
+
+def model_name() -> str:
+    _load_dotenv_once()
+    return os.getenv(MODEL_ENV, "").strip() or DEFAULT_MODEL
+
+
+def is_configured() -> bool:
+    """True when a DeepSeek API key is available. Callers should check this first."""
+    return bool(api_key())
+
+
+# --------------------------------------------------------------------------- #
+# Low-level transport
+# --------------------------------------------------------------------------- #
+def _call_deepseek(
+    messages: list[dict],
+    *,
+    model: str | None = None,
+    json_mode: bool = True,
+    temperature: float = 0.0,
+    max_tokens: int = 1024,
+    timeout_s: int = 60,
+    max_retries: int = 3,
+) -> str:
+    """POST chat messages to DeepSeek and return the assistant message text.
+
+    Uses the OpenAI-compatible Chat Completions endpoint. Retries transient
+    errors (429/5xx). Raises DeepSeekError for auth/billing/permanent failures.
+    """
+    key = api_key()
+    if not key:
+        raise DeepSeekError(f"{API_KEY_ENV} is not set")
+
+    payload: dict = {
+        "model": model or model_name(),
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    req = urllib.request.Request(
+        f"{DEEPSEEK_BASE_URL}/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        },
+        method="POST",
+    )
+
+    last_err: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                body = resp.read().decode("utf-8")
+            data = json.loads(body)
+            choices = data.get("choices") or []
+            if not choices:
+                raise DeepSeekError("DeepSeek returned no choices")
+            text = ((choices[0] or {}).get("message") or {}).get("content", "")
+            text = (text or "").strip()
+            if not text:
+                raise DeepSeekError("DeepSeek returned empty content")
+            return text
+        except urllib.error.HTTPError as ex:
+            detail = ex.read().decode("utf-8", errors="ignore")
+            # 401 auth, 402 no balance, 422 bad request -> permanent, do not retry.
+            if ex.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                last_err = DeepSeekError(f"DeepSeek HTTP {ex.code}: {detail}")
+                time.sleep(1.5 * attempt)
+                continue
+            raise DeepSeekError(f"DeepSeek HTTP {ex.code}: {detail}") from ex
+        except Exception as ex:  # noqa: BLE001 - network/JSON errors are retried
+            last_err = ex
+            if attempt < max_retries:
+                time.sleep(1.0 * attempt)
+                continue
+            raise DeepSeekError(f"DeepSeek call failed: {ex}") from ex
+    raise DeepSeekError(str(last_err) if last_err else "DeepSeek call failed")
+
+
+def _extract_json_object(text: str) -> dict:
+    """Parse the first JSON object found in `text` (robust to stray prose)."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    m = re.search(r"\{[\s\S]*\}", text)
+    if not m:
+        raise DeepSeekError("DeepSeek response did not contain a JSON object")
+    try:
+        return json.loads(m.group(0))
+    except json.JSONDecodeError as ex:
+        raise DeepSeekError(f"Invalid JSON from DeepSeek: {ex}") from ex
+
+
+def chat_json(system: str, user: str, *, model: str | None = None) -> dict:
+    """Send a system+user prompt and return the parsed JSON object response."""
+    # DeepSeek JSON mode requires the word "json" to appear in the prompt.
+    sys_msg = system.rstrip() + "\nRespond ONLY with a single valid JSON object."
+    raw = _call_deepseek(
+        [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": user},
+        ],
+        model=model,
+        json_mode=True,
+    )
+    return _extract_json_object(raw)
+
+
+# --------------------------------------------------------------------------- #
+# Structured result types
+# --------------------------------------------------------------------------- #
+@dataclass
+class Suggestion:
+    """A single LLM suggestion with a confidence and confirmation gate."""
+
+    kind: str  # "assumption" | "mapping" | "tag_correction"
+    value: str | None  # proposed value (None when the model declined)
+    confidence: float  # 0.0 .. 1.0 as reported by the model
+    rationale: str
+    needs_confirmation: bool
+    raw: dict = field(default_factory=dict, repr=False)
+
+
+def _coerce_confidence(obj: dict) -> float:
+    try:
+        c = float(obj.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        c = 0.0
+    return max(0.0, min(1.0, c))
+
+
+# --------------------------------------------------------------------------- #
+# Use case 1 - propose an assumption when details are missing
+# --------------------------------------------------------------------------- #
+def propose_assumption(
+    question: str,
+    context: str,
+    *,
+    confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+    model: str | None = None,
+) -> Suggestion:
+    """Ask DeepSeek to propose a reasonable engineering assumption.
+
+    Example: thickness not noted on a plan -> propose a value with rationale.
+    The caller MUST confirm with the user when `needs_confirmation` is True.
+    """
+    system = (
+        "You assist a structural-slab quantity estimator. When a detail is "
+        "missing from a drawing, propose ONE reasonable assumption based on the "
+        "given context and common Indian RCC practice. Never invent measured "
+        "geometry. Output JSON with keys: value (string, the assumed value with "
+        "unit; or null if you cannot responsibly assume), confidence (0..1), "
+        "rationale (short)."
+    )
+    user = f"Question: {question}\n\nContext:\n{context}"
+    obj = chat_json(system, user, model=model)
+    conf = _coerce_confidence(obj)
+    value = obj.get("value")
+    value = None if value in ("", "null", None) else str(value)
+    return Suggestion(
+        kind="assumption",
+        value=value,
+        confidence=conf,
+        rationale=str(obj.get("rationale", "")),
+        needs_confirmation=(value is None) or (conf < confidence_threshold),
+        raw=obj,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Use case 2 - suggest a mapping when geometry binding fails
+# --------------------------------------------------------------------------- #
+def suggest_mapping(
+    item_description: str,
+    candidates: list[str],
+    context: str = "",
+    *,
+    confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+    model: str | None = None,
+) -> Suggestion:
+    """Pick the best matching candidate for an unbound item or unknown section.
+
+    `candidates` is the closed set the model must choose from (e.g. floor-title
+    tokens, or section ids). The model may return null if none fit. Geometry is
+    never produced here - only the choice of an existing label.
+    """
+    system = (
+        "You map an item to the single best option from a fixed candidate list "
+        "for a slab estimator. You MUST choose from the provided candidates only, "
+        "or return null if none is a credible match. Output JSON with keys: "
+        "choice (one of the candidates exactly, or null), confidence (0..1), "
+        "rationale (short)."
+    )
+    user = (
+        f"Item: {item_description}\n\n"
+        f"Candidates: {json.dumps(candidates)}\n\n"
+        f"Context:\n{context}"
+    )
+    obj = chat_json(system, user, model=model)
+    conf = _coerce_confidence(obj)
+    choice = obj.get("choice")
+    # Guard: never trust a choice that is not in the candidate set.
+    if choice not in candidates:
+        choice = None
+    return Suggestion(
+        kind="mapping",
+        value=choice,
+        confidence=conf,
+        rationale=str(obj.get("rationale", "")),
+        needs_confirmation=(choice is None) or (conf < confidence_threshold),
+        raw=obj,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Use case 3 - correct a likely-mistyped slab tag (e.g. B1 -> S1)
+# --------------------------------------------------------------------------- #
+def correct_tag(
+    raw_tag: str,
+    valid_tags: list[str],
+    context: str = "",
+    *,
+    confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+    model: str | None = None,
+) -> Suggestion:
+    """Suggest the correct slab tag when one looks mistyped.
+
+    The model must map `raw_tag` to one of `valid_tags` (the schedule's real
+    tag set) or return null. This catches engineer typos like 'B1' for 'S1',
+    'SI'/'S l' for 'S1', etc. Confirmation is required below threshold.
+    """
+    system = (
+        "You normalise possibly-mistyped structural slab tags. Given a raw tag "
+        "and the list of valid slab tags from the drawing's schedule, return the "
+        "single valid tag it most likely should be (e.g. a 'B1' typed where the "
+        "schedule only has slab tags should map to 'S1'). Return null if there is "
+        "no confident match. Output JSON with keys: corrected (one of valid_tags "
+        "exactly, or null), confidence (0..1), reason (short)."
+    )
+    user = (
+        f"Raw tag: {raw_tag}\n\n"
+        f"Valid tags: {json.dumps(valid_tags)}\n\n"
+        f"Context:\n{context}"
+    )
+    obj = chat_json(system, user, model=model)
+    conf = _coerce_confidence(obj)
+    corrected = obj.get("corrected")
+    if corrected not in valid_tags:
+        corrected = None
+    return Suggestion(
+        kind="tag_correction",
+        value=corrected,
+        confidence=conf,
+        rationale=str(obj.get("reason", "")),
+        needs_confirmation=(corrected is None) or (conf < confidence_threshold),
+        raw=obj,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Human-in-the-loop confirmation gate
+# --------------------------------------------------------------------------- #
+Confirmer = "callable[[str], bool]"
+
+
+def _cli_confirmer(message: str) -> bool:
+    try:
+        return input(f"{message} [y/N]: ").strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def resolve(
+    suggestion: Suggestion,
+    *,
+    confirmer=None,
+    auto_accept_high_confidence: bool = True,
+) -> str | None:
+    """Return an accepted value or None, applying the confirmation gate.
+
+    - High-confidence suggestions (needs_confirmation False) are accepted as-is
+      when `auto_accept_high_confidence` is True.
+    - Otherwise the `confirmer` callback decides (defaults to a CLI y/N prompt).
+      Pass a custom confirmer to route confirmation through a UI or agent.
+    """
+    if suggestion.value is None:
+        return None
+    if not suggestion.needs_confirmation and auto_accept_high_confidence:
+        return suggestion.value
+    ask = confirmer or _cli_confirmer
+    msg = (
+        f"DeepSeek suggests {suggestion.kind} = {suggestion.value!r} "
+        f"(confidence {suggestion.confidence:.0%}). {suggestion.rationale} Accept?"
+    )
+    return suggestion.value if ask(msg) else None

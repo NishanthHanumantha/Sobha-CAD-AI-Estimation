@@ -1,0 +1,48 @@
+python src/update_project_tracking.py
+
+
+cd C:\Users\nishanth.h\sobha-concrete-estimation
+
+$env:PYTHONPATH="src"
+
+python src/run_b2_slab_estimation.py --all-sections --hybrid --write-into-template --output output\SLAB2_WS_Output.xlsx
+
+
+cd C:\Users\nishanth.h\sobha-concrete-estimation
+
+$env:GEMINI_API_KEY="AIzaSyDEMV1XFTHCsfJsyGFMMUSoe9U2SFDKBSg"
+
+$env:PYTHONPATH="src"
+
+python src/run_b2_slab_estimation.py --auto-map-llm --gemini-model gemini-2.5-flash --hybrid --write-into-template --output output\SLAB2_WS_Output2.xlsx
+
+
+
+python src/run_b2_slab_estimation.py --auto-map-llm --auto-map-fallback deterministic --hybrid --write-into-template --output output2\SLAB2_test_fallback.xlsx
+
+python src/run_b2_slab_estimation.py --auto-map-llm --gemini-model gemini-2.5-flash --auto-map-fallback deterministic --hybrid --write-into-template --output output2\SLAB2_test_llm.xlsx --calibrate-against "Expected Output for Comparision\Slab-02.xlsx" --calibration-report output\slab2_test_calibration_report.json
+
+cd SlabVersion2
+$env:PYTHONPATH="src"
+python src/run_b2_slab_estimation.py `
+  --write-into-expected-template `
+  --output Output2\SLAB2_enhanced.xlsx `
+  --calibrate-against "Expected Output for Comparision\Slab-02.xlsx" `
+  --calibration-report Output2\slab2_enhanced_report.json
+
+
+cd SlabVersion2
+$env:PYTHONPATH="src"
+python src/run_b2_slab_estimation.py `
+  --write-into-expected-template `
+  --output Output2\SLAB2_enhanced.xlsx `
+  --calibrate-against "Expected Output for Comparision\Slab-02.xlsx" `
+  --calibration-report Output2\slab2_enhanced_report.json
+
+cd SlabVersion2
+$env:PYTHONPATH="src"
+python src/run_b2_slab_estimation.py `
+  --write-into-expected-template `
+  --output Output2\SLAB2_enhanced.xlsx `
+  --calibrate-against "Expected Output for Comparision\Slab-02.xlsx" `
+  --calibration-report Output2\slab2_enhanced_report.json

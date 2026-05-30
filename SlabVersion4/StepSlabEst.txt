@@ -1,0 +1,17 @@
+python src/update_project_tracking.py
+
+
+cd C:\Users\nishanth.h\sobha-concrete-estimation
+
+$env:PYTHONPATH="src"
+
+python src/run_b2_slab_estimation.py --all-sections --hybrid --write-into-template --output output\SLAB2_WS_Output.xlsx
+
+
+cd C:\Users\nishanth.h\sobha-concrete-estimation
+
+$env:GEMINI_API_KEY="AIzaSyDEMV1XFTHCsfJsyGFMMUSoe9U2SFDKBSg"
+
+$env:PYTHONPATH="src"
+
+python src/run_b2_slab_estimation.py --auto-map-llm --gemini-model gemini-2.5-flash --hybrid --write-into-template --output output\SLAB2_WS_Output2.xlsx

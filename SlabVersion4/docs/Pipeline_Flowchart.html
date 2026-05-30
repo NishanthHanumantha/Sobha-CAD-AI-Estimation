@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Slab Estimation Pipeline — Flowchart (Python vs LLM)</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+  :root{
+    --py:#1d4ed8; --py-bg:#dbeafe;
+    --llm:#b45309; --llm-bg:#fef3c7;
+    --io:#047857; --io-bg:#d1fae5;
+    --dec:#6d28d9; --dec-bg:#ede9fe;
+    --ink:#0f172a; --muted:#475569; --line:#cbd5e1;
+  }
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+       margin:0;padding:32px;background:#f8fafc;color:var(--ink)}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 20px;font-size:14px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 22px;
+          padding:14px 16px;background:#fff;border:1px solid var(--line);
+          border-radius:12px}
+  .legend .item{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+  .swatch{width:16px;height:16px;border-radius:4px;border:2px solid}
+  .s-py{background:var(--py-bg);border-color:var(--py)}
+  .s-llm{background:var(--llm-bg);border-color:var(--llm)}
+  .s-io{background:var(--io-bg);border-color:var(--io)}
+  .s-dec{background:var(--dec-bg);border-color:var(--dec)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;
+        padding:18px;margin:0 0 26px;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+  .card h2{font-size:17px;margin:0 0 2px}
+  .card p.note{color:var(--muted);font-size:13px;margin:2px 0 14px}
+  .mermaid{display:flex;justify-content:center}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;
+       border-radius:999px;margin-left:8px;vertical-align:middle}
+  .tag-main{background:var(--io-bg);color:var(--io)}
+  .tag-alt{background:var(--llm-bg);color:var(--llm)}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f1f5f9}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:5px;font-size:12px}
+  .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:8px}
+  @media print{body{padding:0;background:#fff}.card{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Sobha Slab Concrete Estimation — Pipeline Flowchart</h1>
+  <p class="sub">From CAD drawing input to multi-floor estimation Excel. Color shows what runs the step.</p>
+
+  <div class="legend">
+    <div class="item"><span class="swatch s-io"></span> Input / Output (files)</div>
+    <div class="item"><span class="swatch s-py"></span> Python — deterministic geometry &amp; math</div>
+    <div class="item"><span class="swatch s-dec"></span> Decision / branch</div>
+    <div class="item"><span class="swatch s-llm"></span> LLM (Gemini) — optional, text mapping only</div>
+  </div>
+
+  <div class="card">
+    <h2>A. Main pipeline — DXF-only mode <span class="tag tag-main">WHAT WE BUILT &amp; TESTED</span></h2>
+    <p class="note">This is the flow used for Slab-03 / Slab-04. <strong>No LLM anywhere</strong> — 100% Python.</p>
+    <div class="mermaid">
+flowchart TB
+    IN["DXF drawing only<br/>(no workbook)"]:::io
+    P1["Parse DXF entities<br/>ezdxf · TEXT/MTEXT/LWPOLYLINE/POLYLINE"]:::py
+    P2["Discover floor titles<br/>discover_floor_titles()<br/>dedupe by name + proximity"]:::py
+    P3["Extract slab tags (S1, S2 …)<br/>regex match on text"]:::py
+    P4["Extract slab outlines<br/>detect candidate layers + closed polylines"]:::py
+    P5["Filter outlines<br/>drop non-slab layers (Wall/Cutout/Opening)<br/>drop area &gt; 300 m²"]:::py
+    P6["Assign each tag &amp; outline<br/>to its nearest floor title<br/>_nearest_title_index()"]:::py
+    DEC{"Floor has<br/>S# tags?"}:::dec
+    T1["TAGGED floor<br/>bind tag ↔ outline<br/>(min-cost 1:1, cap 8 m)"]:::py
+    T2["UNTAGGED floor (e.g. Ground)<br/>auto-number viable outlines U1, U2 …"]:::py
+    M1["Measure each slab<br/>area · perimeter<br/>concrete = area × thickness<br/>shuttering = soffit + edges"]:::py
+    O1["Write Excel (openpyxl)<br/>Summary sheet + one sheet per floor<br/>+ total concrete &amp; shuttering rows"]:::py
+    OUT["Multi-floor estimation .xlsx<br/>+ diagnostics .json"]:::io
+
+    IN --> P1 --> P2
+    P1 --> P3
+    P1 --> P4 --> P5
+    P2 --> P6
+    P3 --> P6
+    P5 --> P6 --> DEC
+    DEC -- "yes" --> T1 --> M1
+    DEC -- "no"  --> T2 --> M1
+    M1 --> O1 --> OUT
+
+    classDef io fill:#d1fae5,stroke:#047857,stroke-width:2px,color:#064e3b;
+    classDef py fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px,color:#1e3a8a;
+    classDef dec fill:#ede9fe,stroke:#6d28d9,stroke-width:2px,color:#4c1d95;
+    classDef llm fill:#fef3c7,stroke:#b45309,stroke-width:2px,color:#7c2d12;
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>B. Alternate pipeline — workbook-aligned mode <span class="tag tag-alt">ONLY PLACE LLM IS USED</span></h2>
+    <p class="note">Used when an existing estimator workbook is supplied. The LLM does exactly one narrow,
+       optional job and has a pure-Python fallback.</p>
+    <div class="mermaid">
+flowchart TB
+    IN2["DXF drawing + existing<br/>estimator workbook (.xlsx)"]:::io
+    Q1["Load workbook sections<br/>+ detect DXF title candidates"]:::py
+    DEC2{"--auto-map-llm<br/>enabled &amp; API key set?"}:::dec
+    L1["LLM (Gemini)<br/>map_sections_with_gemini()<br/>match workbook section ↔ DXF floor title"]:::llm
+    F1["Deterministic fallback<br/>map_sections_without_llm()<br/>rule-based token match"]:::py
+    V1["Validate mapping in Python<br/>family check · pattern-exists check<br/>(LLM output is never trusted blindly)"]:::py
+    Q2["Per section: viewport extract →<br/>bind tags ↔ outlines → measure"]:::py
+    O2["Fill the workbook rows<br/>(geometry-driven quantities)"]:::py
+    OUT2["Completed estimator workbook"]:::io
+
+    IN2 --> Q1 --> DEC2
+    DEC2 -- "yes" --> L1 --> V1
+    DEC2 -- "no"  --> F1 --> V1
+    V1 --> Q2 --> O2 --> OUT2
+
+    classDef io fill:#d1fae5,stroke:#047857,stroke-width:2px,color:#064e3b;
+    classDef py fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px,color:#1e3a8a;
+    classDef dec fill:#ede9fe,stroke:#6d28d9,stroke-width:2px,color:#4c1d95;
+    classDef llm fill:#fef3c7,stroke:#b45309,stroke-width:2px,color:#7c2d12;
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Python vs LLM — who does what</h2>
+    <table>
+      <tr><th>Concern</th><th>Engine</th><th>Why</th></tr>
+      <tr><td>Read DXF, find titles, tags, outlines</td><td><strong>Python</strong> (ezdxf)</td>
+          <td>Exact, repeatable geometry parsing — must never hallucinate coordinates.</td></tr>
+      <tr><td>Filter non-slab geometry / oversized regions</td><td><strong>Python</strong></td>
+          <td>Deterministic layer + area rules.</td></tr>
+      <tr><td>Bind a tag to its slab outline</td><td><strong>Python</strong> (SciPy assignment)</td>
+          <td>Optimization problem; needs verifiable math, not guessing.</td></tr>
+      <tr><td>Measure area / concrete / shuttering</td><td><strong>Python</strong></td>
+          <td>Quantities must be auditable and reproducible.</td></tr>
+      <tr><td>Write the Excel report</td><td><strong>Python</strong> (openpyxl)</td>
+          <td>Structured output with totals per floor.</td></tr>
+      <tr><td>Map fuzzy workbook section names → drawing floor titles</td>
+          <td><strong>LLM</strong> (Gemini) — optional</td>
+          <td>Natural-language naming varies ("FIRST FLOOR FRAMING" vs "1st Flr"); LLM handles
+              wording, then <em>Python validates</em> before use.</td></tr>
+    </table>
+    <p class="note" style="margin-top:12px">Principle: <strong>LLM only touches text/naming and is always validated by Python.
+       Every number (geometry, areas, volumes, binding) is computed by Python.</strong></p>
+  </div>
+
+  <p class="foot">Open in a browser → Ctrl/Cmd+P → "Save as PDF" to download. Generated for SlabVersion3.</p>
+</div>
+<script>mermaid.initialize({startOnLoad:true, theme:"base", flowchart:{useMaxWidth:true, htmlLabels:true}});</script>
+</body>
+</html>

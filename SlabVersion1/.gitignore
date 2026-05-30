@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# IDE / OS
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# Temp Excel / pipeline
+output/*.__tmp__.xlsx
+output/_test_*.xlsx
+**/*_sanitized.xlsx
+
+# Optional: keep output JSON/xlsx in repo — remove lines below if you want them tracked
+# output/*.xlsx
+
+# Screenshots (optional — remove if you want SS/Error SS in Git)
+# SS/
+# Error SS/

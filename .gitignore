@@ -1,0 +1,44 @@
+# --- Secrets (never commit) ---
+.env
+*.env
+**/.env
+
+# --- Python caches / envs ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# --- Generated estimate outputs (all versions) ---
+Output*/
+**/Output*/
+Outputs*/
+**/Outputs*/
+**/output/
+Frontend Output/
+Error SS/
+
+# --- Web tool runtime artifacts ---
+.web_jobs/
+**/.web_jobs/
+**/_jobs/
+**/webapp/_server.log
+**/webapp/_dl.xlsx
+**/webapp/_an.json
+**/webapp/_fin.json
+**/webapp/_mtest.png
+**/preview.xlsx
+**/preview_diagnostics.json
+**/*_diagnostics.json
+
+# --- Reference CAD drawings (large; keep locally) ---
+**/data reference/**/*.dxf
+
+# --- OS / editor / Office lock files ---
+Thumbs.db
+.DS_Store
+*~
+~$*
