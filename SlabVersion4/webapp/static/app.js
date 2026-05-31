@@ -37,11 +37,8 @@ function optionsForm() {
   const fd = new FormData();
   fd.append("dxf", STATE.file);
   fd.append("use_llm", $("use_llm").checked);
-  fd.append("reconstruct_panels", $("reconstruct_panels").checked);
   fd.append("default_thickness_mm", $("default_thickness_mm").value || "150");
-  fd.append("snap_tol_mm", $("snap_tol_mm").value || "50");
   fd.append("title_filter", $("title_filter").value || "");
-  fd.append("frame_layers", $("frame_layers").value || "");
   return fd;
 }
 
@@ -92,9 +89,7 @@ function renderReview(data) {
 
   // thickness assumptions
   const thk = data.proposals.thickness || [];
-  $("thk-list").innerHTML = thk.length === 0
-    ? '<p class="muted">None — thicknesses came from drawing notes.</p>'
-    : thk.map((t, i) => {
+  $("thk-list").innerHTML = thk.map((t, i) => {
         const conf = t.confidence != null ? `${Math.round(t.confidence * 100)}%` : "—";
         return `<div class="item" data-floor="${escapeAttr(t.floor)}">
           <div class="hd"><b>${escapeHtml(t.floor)}</b>
@@ -104,12 +99,11 @@ function renderReview(data) {
           <input class="mm-input thk-mm" type="number" value="${t.applied_mm}" />
         </div>`;
       }).join("");
+  thk.length ? show("section-thk") : hide("section-thk");
 
   // tag corrections
   const tags = data.proposals.tag_corrections || [];
-  $("tag-list").innerHTML = tags.length === 0
-    ? '<p class="muted">None proposed.</p>'
-    : tags.map((c) => {
+  $("tag-list").innerHTML = tags.map((c) => {
         const conf = c.confidence != null ? `${Math.round(c.confidence * 100)}%` : "—";
         const pill = c.auto_applied ? '<span class="pill auto">high confidence</span>'
                                     : '<span class="pill warn">needs review</span>';
@@ -123,18 +117,18 @@ function renderReview(data) {
           <div class="rationale">${escapeHtml(c.rationale || "")}</div>
         </div>`;
       }).join("");
+  tags.length ? show("section-tags") : hide("section-tags");
 
   // manual floors
   const man = data.proposals.manual_floors || [];
-  $("manual-list").innerHTML = man.length === 0
-    ? '<p class="muted">None — every floor had tagged panels.</p>'
-    : man.map((m) => `<div class="item" data-floor="${escapeAttr(m.floor)}">
+  $("manual-list").innerHTML = man.map((m) => `<div class="item" data-floor="${escapeAttr(m.floor)}">
         <div class="hd"><b>${escapeHtml(m.floor)}</b>
           <span class="muted">detected ${m.detected_area_m2} m² in ${m.outlines} outline(s)</span></div>
         ${m.guidance ? `<div class="rationale">${escapeHtml(m.guidance)}</div>` : ""}
         <input class="area-input man-area" type="text"
           placeholder="Enter area: total m² (e.g. 120) and/or panels LxB (e.g. 10x12, 8x6). Blank = keep detected." />
       </div>`).join("");
+  man.length ? show("section-manual") : hide("section-manual");
 }
 
 function collectConfirmations() {

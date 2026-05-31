@@ -108,16 +108,11 @@
 
     <div class="check"><input type="checkbox" id="use_llm" checked />
       <label for="use_llm">Use DeepSeek LLM (tag fixes, thickness assumptions, manual-area guidance)</label></div>
-    <div class="check"><input type="checkbox" id="reconstruct_panels" />
-      <label for="reconstruct_panels">Reconstruct panels from framing lines &mdash; enable when slabs are drawn as open beam/framing lines rather than closed outlines (few or no panels detected)</label></div>
 
-    <div class="row3">
+    <div class="row">
       <div><label>Default thickness (mm)</label><input type="number" id="default_thickness_mm" value="150" /></div>
-      <div><label>Snap tolerance (mm)</label><input type="number" id="snap_tol_mm" value="50" /></div>
       <div><label>Title filter (optional)</label><input type="text" id="title_filter" placeholder="e.g. SLAB WORKING DWG" /></div>
     </div>
-    <label>Frame layers override (optional, comma-separated)</label>
-    <input type="text" id="frame_layers" placeholder="e.g. so-str-beam,S-DETL-THIN,STR-COL,S-FLOOR" />
 
     <button id="btn-analyze" disabled>Analyze</button>
     <div id="analyze-err"></div>
@@ -132,14 +127,20 @@
       <div id="floors-table"></div>
     </details>
 
-    <h3 style="margin:18px 0 8px;font-size:14px">Slab thickness assumptions</h3>
-    <div id="thk-list"><p class="muted">None — thicknesses came from drawing notes.</p></div>
+    <div id="section-thk" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Slab thickness assumptions</h3>
+      <div id="thk-list"></div>
+    </div>
 
-    <h3 style="margin:18px 0 8px;font-size:14px">Tag corrections (mistyped slab tags)</h3>
-    <div id="tag-list"><p class="muted">None proposed.</p></div>
+    <div id="section-tags" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Tag corrections (mistyped slab tags)</h3>
+      <div id="tag-list"></div>
+    </div>
 
-    <h3 style="margin:18px 0 8px;font-size:14px">Floors with no slab tags — enter area</h3>
-    <div id="manual-list"><p class="muted">None — every floor had tagged panels.</p></div>
+    <div id="section-manual" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Floors with no slab tags — enter area</h3>
+      <div id="manual-list"></div>
+    </div>
 
     <button id="btn-finalize">Generate Excel</button>
     <button class="secondary" id="btn-back">Back</button>

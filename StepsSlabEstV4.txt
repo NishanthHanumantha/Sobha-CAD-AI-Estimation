@@ -3,3 +3,10 @@ $env:PYTHONPATH="src"
 python src/run_b2_slab_estimation.py --dxf-only --use-llm `
   --dxf "data reference\Slab\Slab -04.dxf" `
   --output "OutputSlab4_llm\Slab-04_dxf_only.xlsx"
+
+
+cd c:\Users\nishanth.h\sobha-concrete-estimation\SlabVersion4
+$env:PYTHONPATH="src"
+python src/run_b2_slab_estimation.py --dxf-only --use-llm `
+  --dxf "data reference\Slab\Slab -04.dxf" `
+  --output "OutputSlab4_LLM_V4\Slab-04_dxf_only_T2.xlsx"

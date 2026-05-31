@@ -3,7 +3,8 @@
 | Folder | Date | Purpose |
 |--------|------|---------|
 | **`SlabVersion1/`** | Through 2026-05-27 | LLM mapping, hybrid/CAD pipeline, Sobha template fill, calibration compare |
-| **`SlabVersion2/`** | 2026-05-28 (current) | Everything in V1 plus estimator expected-layout fill (`estimator_align.py`) |
+| **`SlabVersion4/`** | 2026-05-30 | DeepSeek LLM, panel polygonizer, web UI, area fix, 2dp reporting |
+| **`SlabVersion5/`** | 2026-05-30 | **Current lean snapshot** — V4 engine only (CLI + web); fresh drawings in `data reference/Slab/` |
 | **Repo root** | Entry point only | `README.md`, `.env`, `SLAB_VERSIONS.md`, scripts — no duplicate `src/` or outputs |
 
 ## Layout (each version folder)
