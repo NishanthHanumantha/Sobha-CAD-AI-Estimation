@@ -1,7 +1,10 @@
 # SlabVersion5
 
+**Frozen baseline** (see `VERSION.txt`). Active development is in **SlabVersion6/**.
+
 Lean snapshot of the SlabVersion4 DXF-only model: DeepSeek LLM assist, framing-line
 panel reconstruction, area fix, 2-decimal Excel reporting, and the local web tool.
+This folder also keeps Phase1 presentation assets and doc/build scripts.
 
 ## Setup
 

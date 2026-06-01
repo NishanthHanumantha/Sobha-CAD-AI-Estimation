@@ -1,0 +1,3 @@
+SlabVersion6 — active development
+Created: 2026-06-01 (from SlabVersion5 frozen baseline)
+Status: lean runtime only (engine + CLI + web + smoke test + area tests)

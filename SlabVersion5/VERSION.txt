@@ -1,0 +1,6 @@
+SlabVersion5 — frozen baseline
+Snapshot: 2026-06-01
+Status: preserved; active development continues in SlabVersion6/
+
+Includes: DXF-only engine, DeepSeek LLM assist, panel reconstruction, web UI (Flask).
+Presentation/docs/scripts under Phase1 Presentation/, docs/, and scripts/ are optional artifacts, not required to run.

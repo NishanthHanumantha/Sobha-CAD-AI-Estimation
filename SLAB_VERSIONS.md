@@ -4,7 +4,8 @@
 |--------|------|---------|
 | **`SlabVersion1/`** | Through 2026-05-27 | LLM mapping, hybrid/CAD pipeline, Sobha template fill, calibration compare |
 | **`SlabVersion4/`** | 2026-05-30 | DeepSeek LLM, panel polygonizer, web UI, area fix, 2dp reporting |
-| **`SlabVersion5/`** | 2026-05-30 | **Current lean snapshot** — V4 engine only (CLI + web); fresh drawings in `data reference/Slab/` |
+| **`SlabVersion5/`** | 2026-05-30 | **Frozen baseline** (2026-06-01) — full V5 tree incl. Phase1 docs/scripts; see `VERSION.txt` |
+| **`SlabVersion6/`** | 2026-06-01 | **Current working copy** — lean runtime only (engine + CLI + web + tests); fresh drawings in `data reference/Slab/` |
 | **Repo root** | Entry point only | `README.md`, `.env`, `SLAB_VERSIONS.md`, scripts — no duplicate `src/` or outputs |
 
 ## Layout (each version folder)
@@ -24,7 +25,7 @@ SlabVersion1/  or  SlabVersion2/
 
 ## Cursor / local workflow
 
-1. **Daily work:** edit inside **`SlabVersion2/`** (current pipeline). Use **`SlabVersion1/`** for the older flow only.
+1. **Daily work:** edit inside **`SlabVersion6/`** (current pipeline). Use **`SlabVersion5/`** as the frozen V5 reference; **`SlabVersion4/`** or **`SlabVersion1/`** for older flows.
 2. **Rollback reference:** open `SlabVersion1` to compare or rerun the pre-alignment command set.
 3. **Re-snapshot:** run `organize_slab_versions.ps1` from the repo root (overwrites both version folders).
 
