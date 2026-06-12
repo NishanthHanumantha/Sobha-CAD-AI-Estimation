@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sobha Concrete Estimator</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --line: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent2: #22c55e;
+    --beam: #a78bfa; --warn: #f59e0b; --danger: #ef4444; --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header { padding: 22px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .tabs {
+    display: flex; gap: 8px; padding: 14px 28px 0; border-bottom: 1px solid var(--line);
+    background: #0c1424;
+  }
+  .tab {
+    background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent;
+    padding: 10px 18px; font-weight: 700; font-size: 14px; cursor: pointer; margin: 0;
+    border-radius: 0;
+  }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab[data-mode="beam"].active { border-bottom-color: var(--beam); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 20px 80px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 20px; margin-bottom: 20px;
+  }
+  .card h2 { margin: 0 0 14px; font-size: 16px; }
+  .step-num {
+    display: inline-flex; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--accent); color: #04263a; align-items: center;
+    justify-content: center; font-weight: 700; font-size: 13px; margin-right: 8px;
+  }
+  .beam-flow .step-num { background: var(--beam); color: #1e1033; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 9px 11px; background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+    font-size: 14px;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .check { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; }
+  .check input { width: 17px; height: 17px; accent-color: var(--accent); }
+  .check label { margin: 0; color: var(--text); font-size: 14px; }
+  .drop {
+    border: 2px dashed var(--line); border-radius: var(--radius);
+    padding: 26px; text-align: center; color: var(--muted); cursor: pointer;
+    transition: .15s;
+  }
+  .drop.hl { border-color: var(--accent); color: var(--text); background: var(--panel2); }
+  .beam-flow .drop.hl { border-color: var(--beam); }
+  .drop b { color: var(--accent); }
+  .beam-flow .drop b { color: var(--beam); }
+  button {
+    background: var(--accent); color: #04263a; border: 0; padding: 11px 18px;
+    border-radius: 9px; font-weight: 700; font-size: 14px; cursor: pointer;
+    margin-top: 16px;
+  }
+  .beam-flow button.primary { background: var(--beam); color: #1e1033; }
+  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .hidden { display: none; }
+  .stats { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+  .stat {
+    flex: 1; min-width: 130px; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .stat .v { font-size: 22px; font-weight: 700; }
+  .stat .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  .item {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 10px;
+  }
+  .item .hd { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0b3a52; color: var(--accent); }
+  .pill.auto { background: #0b3d27; color: var(--accent2); }
+  .pill.warn { background: #3d2f08; color: var(--warn); }
+  .rationale { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .mm-input { width: 110px; }
+  .area-input { margin-top: 8px; }
+  .err { background: #3a1414; border: 1px solid var(--danger); color: #fecaca;
+    padding: 12px 14px; border-radius: 10px; margin-top: 14px; }
+  .spinner {
+    width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.25);
+    border-top-color: #04263a; border-radius: 50%; display: inline-block;
+    vertical-align: -3px; margin-right: 8px; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .muted { color: var(--muted); font-size: 13px; }
+  a.dl { display: inline-block; margin-top: 16px; background: var(--accent2);
+    color: #04220f; padding: 12px 20px; border-radius: 9px; font-weight: 700;
+    text-decoration: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sobha Concrete &amp; Shuttering Estimator</h1>
+  <p id="header-sub">Slab: upload DXF &rarr; review assumptions &rarr; download Excel. Beam: upload DXF &rarr; estimate &rarr; download Excel.</p>
+</header>
+<div class="tabs">
+  <button class="tab active" data-mode="slab" id="tab-slab">Slab estimation</button>
+  <button class="tab" data-mode="beam" id="tab-beam">Beam estimation</button>
+</div>
+<main>
+
+<!-- ===================== SLAB FLOW ===================== -->
+<div id="slab-flow" class="slab-flow">
+
+  <div class="card" id="slab-card-upload">
+    <h2><span class="step-num">1</span>Upload drawing &amp; options</h2>
+    <div class="drop" id="slab-drop">
+      <input type="file" id="slab-file" accept=".dxf" class="hidden" />
+      <div id="slab-drop-text">Drag a <b>.dxf</b> here, or <b>click to browse</b></div>
+    </div>
+    <div class="check"><input type="checkbox" id="use_llm" checked />
+      <label for="use_llm">Use DeepSeek LLM (tag fixes, thickness, manual-area guidance)</label></div>
+    <div class="row">
+      <div><label>Default thickness (mm)</label><input type="number" id="default_thickness_mm" value="150" /></div>
+      <div><label>Title filter (optional)</label><input type="text" id="title_filter" placeholder="e.g. SLAB WORKING DWG" /></div>
+    </div>
+    <button id="btn-analyze" disabled>Analyze</button>
+    <div id="analyze-err"></div>
+  </div>
+
+  <div class="card hidden" id="slab-card-review">
+    <h2><span class="step-num">2</span>Review &amp; confirm</h2>
+    <div class="stats" id="prelim-stats"></div>
+    <details>
+      <summary class="muted" style="cursor:pointer;margin:8px 0">Per-floor preview</summary>
+      <div id="floors-table"></div>
+    </details>
+    <div id="section-thk" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Slab thickness assumptions</h3>
+      <div id="thk-list"></div>
+    </div>
+    <div id="section-tags" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Tag corrections</h3>
+      <div id="tag-list"></div>
+    </div>
+    <div id="section-bindings" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Unbound slab tags — confirm outline (8–15&nbsp;m)</h3>
+      <div id="binding-list"></div>
+    </div>
+    <div id="section-orphans" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Panels without tags</h3>
+      <div id="orphan-list"></div>
+    </div>
+    <div id="section-unbound" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Unbound slab tags — confirm estimated area</h3>
+      <div id="unbound-list"></div>
+    </div>
+    <div id="section-manual" class="hidden">
+      <h3 style="margin:18px 0 8px;font-size:14px">Floors with no slab tags — enter area</h3>
+      <div id="manual-list"></div>
+    </div>
+    <button id="btn-finalize">Generate Excel</button>
+    <button class="secondary" id="btn-back">Back</button>
+    <div id="finalize-err"></div>
+  </div>
+
+  <div class="card hidden" id="slab-card-done">
+    <h2><span class="step-num">3</span>Result</h2>
+    <div class="stats" id="final-stats"></div>
+    <a class="dl" id="slab-download-link" href="#">Download Excel</a>
+    <div><button class="secondary" id="btn-restart-slab">Estimate another drawing</button></div>
+  </div>
+</div>
+
+<!-- ===================== BEAM FLOW ===================== -->
+<div id="beam-flow" class="beam-flow hidden">
+
+  <div class="card" id="beam-card-upload">
+    <h2><span class="step-num">1</span>Upload beam drawing</h2>
+    <div class="drop" id="beam-drop">
+      <input type="file" id="beam-file" accept=".dxf" class="hidden" />
+      <div id="beam-drop-text">Drag a <b>.dxf</b> here, or <b>click to browse</b></div>
+    </div>
+    <div class="row">
+      <div><label>Default breadth (mm)</label><input type="number" id="default_breadth_mm" value="200" /></div>
+      <div><label>Default depth (mm)</label><input type="number" id="default_depth_mm" value="600" /></div>
+    </div>
+    <p class="muted">Section sizes are read from S-BEAM-IDEN labels when present; defaults apply as fallback.</p>
+    <button class="primary" id="btn-beam-estimate" disabled>Estimate</button>
+    <div id="beam-estimate-err"></div>
+  </div>
+
+  <div class="card hidden" id="beam-card-done">
+    <h2><span class="step-num">2</span>Result</h2>
+    <div class="stats" id="beam-final-stats"></div>
+    <details>
+      <summary class="muted" style="cursor:pointer;margin:8px 0">Per-beam preview (first 30)</summary>
+      <div id="beams-table"></div>
+    </details>
+    <a class="dl" id="beam-download-link" href="#">Download Excel</a>
+    <div><button class="secondary" id="btn-restart-beam">Estimate another drawing</button></div>
+  </div>
+</div>
+
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
