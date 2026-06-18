@@ -6,8 +6,11 @@ from dataclasses import dataclass
 
 import ezdxf
 from ezdxf.document import Drawing
+from ezdxf.tools.text import plain_mtext
 
 from .geometry import Bounds
+
+_ACAD_FMT_RE = re.compile(r"%%[uodcpUODCP]", re.IGNORECASE)
 
 
 @dataclass
@@ -25,6 +28,15 @@ Basement02Viewport = FloorViewport
 
 def _clean_text(raw: str) -> str:
     return " ".join(str(raw).replace("\\P", " ").split())
+
+
+def clean_plan_title(raw: str) -> str:
+    """Strip MTEXT inline codes (\\f, \\H, \\pxt, etc.) for display."""
+    try:
+        plain = plain_mtext(str(raw))
+    except Exception:
+        plain = str(raw)
+    return _ACAD_FMT_RE.sub("", _clean_text(plain)).strip(" .")
 
 
 def _count_slab_tags_near(

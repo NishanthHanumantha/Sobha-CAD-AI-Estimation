@@ -15,14 +15,14 @@ import json
 import math
 import re
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import ezdxf
 from ezdxf.document import Drawing
 from ezdxf.tools.text import plain_mtext
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 
 from .binder import (
     SlabTag,
@@ -40,6 +40,7 @@ from .geometry import (
     point_to_polygon_distance,
 )
 from .measure import measure_from_binding
+from .review import with_slab_review
 from .viewport import _clean_text
 
 # Tokens that, combined, identify a slab framing/floor plan title block.
@@ -142,6 +143,13 @@ class SlabRecord:
     poly_area_m2: float | None
     tag_x: float
     tag_y: float
+    bind_distance_m: float | None = None
+    review_flags: list[str] = field(default_factory=list)
+    needs_review: bool = False
+
+
+def _finalize_slab_records(records: list[SlabRecord]) -> list[SlabRecord]:
+    return [with_slab_review(r) for r in records]
 
 
 def _title_is_floor_plan(text: str) -> bool:
@@ -728,6 +736,7 @@ def _run_single_block_report(
         "slabs_bound": sum(1 for r in frecords if r.length_or_area_m is not None),
         "total_concrete_m3": round(conc, 3),
         "total_shuttering_m2": round(shut, 3),
+        "review_items": sum(1 for r in frecords if r.needs_review),
         "floors": diagnostics,
     }
     diag_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -1141,6 +1150,7 @@ def run_dxf_only_report(
     diag_path = output_xlsx.with_name(output_xlsx.stem + "_diagnostics.json")
     total_conc = sum(r.concrete_m3 or 0.0 for r in records)
     total_shut = sum(r.shuttering_m2 or 0.0 for r in records)
+    review_count = sum(1 for r in records if r.needs_review)
     summary = {
         "dxf": str(dxf_path),
         "output_xlsx": str(output_xlsx),
@@ -1149,6 +1159,7 @@ def run_dxf_only_report(
         "slabs_bound": sum(1 for r in records if r.length_or_area_m is not None),
         "total_concrete_m3": round(total_conc, 3),
         "total_shuttering_m2": round(total_shut, 3),
+        "review_items": review_count,
         "floors": diagnostics,
         "llm_tag_corrections": llm_tag_corrections,
         "llm_assumptions": llm_state.get("assumptions", []),
@@ -1225,6 +1236,7 @@ def _measure_tagged_floor(
                 poly_area_m2=m.poly_area_m2,
                 tag_x=round(tag.x, 1),
                 tag_y=round(tag.y, 1),
+                bind_distance_m=b.bind_distance_m,
             )
         )
     unbound_before = sum(1 for r in out if r.concrete_m3 is None)
@@ -1266,7 +1278,7 @@ def _measure_tagged_floor(
         bound += ob
 
     out.sort(key=lambda r: _slab_sort_key(r.tag))
-    return out, conc, shut, bound, inside
+    return _finalize_slab_records(out), conc, shut, bound, inside
 
 
 def _measure_untagged_floor(
@@ -1304,9 +1316,10 @@ def _measure_untagged_floor(
                 poly_area_m2=m.poly_area_m2,
                 tag_x=round(poly.centroid[0], 1),
                 tag_y=round(poly.centroid[1], 1),
+                bind_distance_m=0.0,
             )
         )
-    return out, conc, shut, len(out), 0
+    return _finalize_slab_records(out), conc, shut, len(out), 0
 
 
 def _parse_area_input(text: str) -> list[tuple[float, float | None, float | None]]:
@@ -1405,7 +1418,7 @@ def _measure_manual_floor(
             {"floor": floor, "panels": len(out), "area_m2": round(sum(p[0] for p in panels), 3),
              "thickness_m": thickness}
         )
-    return out, conc, shut, len(out), 0
+    return _finalize_slab_records(out), conc, shut, len(out), 0
 
 
 _SLAB_HEADERS = [
@@ -1421,8 +1434,11 @@ _SLAB_HEADERS = [
     "Poly Area CAD (m2)",
     "Tag X",
     "Tag Y",
+    "Review",
+    "Notes",
 ]
 _INVALID_SHEET_CHARS = re.compile(r"[\\/?*\[\]:]")
+_REVIEW_FILL = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
 
 
 def _floor_sheet_name(floor: str, used: set[str]) -> str:
@@ -1457,6 +1473,46 @@ def _r2(x: float | None) -> float | None:
     return round(x, 2) if x is not None else None
 
 
+def _review_notes(flags: list[str]) -> str:
+    return "; ".join(flags)
+
+
+def _append_slab_review_sheet(wb: Workbook, records: list[SlabRecord]) -> None:
+    flagged = [r for r in records if r.needs_review]
+    if not flagged:
+        return
+    ws = wb.create_sheet("Review")
+    ws.append(["Slab line items flagged for manual review"])
+    ws["A1"].font = Font(bold=True, size=12)
+    ws.append([])
+    ws.append(
+        [
+            "Floor",
+            "Tag",
+            "Bind Method",
+            "Concrete (m3)",
+            "Review",
+            "Notes",
+        ]
+    )
+    for c in range(1, 7):
+        ws.cell(row=ws.max_row, column=c).font = Font(bold=True)
+    for r in flagged:
+        ws.append(
+            [
+                r.floor,
+                r.tag,
+                r.bind_method,
+                _r2(r.concrete_m3),
+                "Yes",
+                _review_notes(r.review_flags),
+            ]
+        )
+        row = ws.max_row
+        for c in range(1, 7):
+            ws.cell(row=row, column=c).fill = _REVIEW_FILL
+
+
 def _write_report_xlsx(
     output_xlsx: Path,
     records: list[SlabRecord],
@@ -1468,6 +1524,7 @@ def _write_report_xlsx(
 
     grand_conc = round(sum(r.concrete_m3 or 0.0 for r in records), 2)
     grand_shut = round(sum(r.shuttering_m2 or 0.0 for r in records), 2)
+    review_count = sum(1 for r in records if r.needs_review)
 
     summary.append(["DXF-only Slab Estimation - Per Floor Summary"])
     summary["A1"].font = Font(bold=True, size=13)
@@ -1505,6 +1562,10 @@ def _write_report_xlsx(
     )
     for c in range(1, 9):
         summary.cell(row=summary.max_row, column=c).font = Font(bold=True)
+    if review_count:
+        summary.append([])
+        summary.append([f"Review items: {review_count} (see Review sheet)"])
+        summary["A{}".format(summary.max_row)].font = Font(bold=True)
 
     # One estimation table per floor.
     used_names: set[str] = set()
@@ -1546,8 +1607,14 @@ def _write_report_xlsx(
                     _r2(r.poly_area_m2),
                     _r2(r.tag_x),
                     _r2(r.tag_y),
+                    "Yes" if r.needs_review else "",
+                    _review_notes(r.review_flags),
                 ]
             )
+            if r.needs_review:
+                row = ws.max_row
+                for c in range(1, len(_SLAB_HEADERS) + 1):
+                    ws.cell(row=row, column=c).fill = _REVIEW_FILL
         f_conc = round(sum(r.concrete_m3 or 0.0 for r in frecords), 2)
         f_shut = round(sum(r.shuttering_m2 or 0.0 for r in frecords), 2)
         ws.append([])
@@ -1556,5 +1623,7 @@ def _write_report_xlsx(
         )
         for c in range(1, len(_SLAB_HEADERS) + 1):
             ws.cell(row=ws.max_row, column=c).font = Font(bold=True)
+
+    _append_slab_review_sheet(wb, records)
 
     wb.save(output_xlsx)

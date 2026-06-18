@@ -337,6 +337,55 @@ class AutoResponder(Responder):
         return ""  # preliminary keeps detected outlines
 
 
+class DemoBatchResponder(AutoResponder):
+    """Non-interactive responder for CLI demo / batch package builds.
+
+    Enables gap LLM (orphan / unbound) and auto-accepts LLM proposals so runs
+  do not block on ``input()`` prompts. Records proposals like AutoResponder.
+    """
+
+    def enable_gap_llm(self) -> bool:
+        return True
+
+    def orphan_llm_requested(self, temp_tag: str) -> bool:
+        return True
+
+    def confirm_tag(self, from_tag, to_tag, confidence, rationale, auto) -> bool:
+        accept = bool(auto) or float(confidence or 0) >= 0.65
+        self.proposals["tag_corrections"].append(
+            {
+                "from": from_tag,
+                "to": to_tag,
+                "confidence": round(confidence, 3) if confidence is not None else None,
+                "rationale": rationale,
+                "auto_applied": accept,
+            }
+        )
+        return accept
+
+    def confirm_binding(self, floor, tag, proposal: dict) -> bool:
+        accept = bool(proposal.get("auto_eligible")) or bool(proposal.get("suggested"))
+        self.proposals["slab_bindings"].append(
+            {**proposal, "floor": floor, "tag": tag, "accepted": accept, "auto_applied": accept}
+        )
+        return accept
+
+    def confirm_unbound_estimate(self, floor, tag, proposal: dict) -> bool:
+        conf = float(proposal.get("confidence") or 0)
+        accept = bool(proposal.get("auto_eligible")) or conf >= 0.65
+        self.proposals["unbound_estimates"].append(
+            {**proposal, "floor": floor, "tag": tag, "accepted": accept, "auto_applied": accept}
+        )
+        return accept
+
+    def confirm_orphan_tag(self, floor, tag, proposal: dict) -> bool:
+        accept = bool(proposal.get("suggested")) or bool(proposal.get("auto_eligible"))
+        self.proposals["orphan_tags"].append(
+            {**proposal, "floor": floor, "tag": tag, "accepted": accept, "auto_applied": accept}
+        )
+        return accept
+
+
 class DictResponder(Responder):
     """Applies the user's confirmations gathered from the web form.
 

@@ -1,0 +1,6 @@
+BeamVersion6 — beam concrete/shuttering estimation
+Created: 2026-06-12 (from SlabVersion6 baseline)
+Status: CLI + 2-sheet Excel report; Beam -04 Test reference wired
+
+Test input:  data reference/Beam Test/Beam -04 Test.dxf
+Expected EO: BeamExpectedOutput/BeamTest4_EO.xlsx

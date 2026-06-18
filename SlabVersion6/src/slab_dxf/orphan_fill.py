@@ -227,6 +227,7 @@ def measure_orphan_slabs(
                 poly_area_m2=m.poly_area_m2,
                 tag_x=round(poly.centroid[0], 1),
                 tag_y=round(poly.centroid[1], 1),
+                bind_distance_m=0.0,
             )
         )
         entry["status"] = "estimated"

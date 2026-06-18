@@ -1,87 +1,31 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 
 from .beam_extract import BeamPlan
 from .measure import BeamQuantities, total_shuttering_m2
 
-_INVALID_SHEET = re.compile(r"[\\/?*\[\]:]")
+_REVIEW_FILL = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
 
 
-def _sheet_title(plan_title: str, used: set[str]) -> str:
-    su = plan_title.upper()
-    if "HEADROOM" in su:
-        base = "Headroom Beams"
-    elif "TERRACE" in su:
-        base = "Terrace Beams"
-    elif "BOTTOM" in su or "OHT" in su or "SHR" in su:
-        base = "Bottom Level Beams"
-    else:
-        base = _INVALID_SHEET.sub(" ", plan_title).strip() or "Beams"
-    base = base[:28]
-    name = base
-    n = 2
-    while name in used:
-        name = f"{base[:27]} {n}"
-        n += 1
-    used.add(name)
-    return name
+def _review_notes(flags: list[str]) -> str:
+    return "; ".join(flags)
 
 
-def _detail_sheet_name(used: set[str]) -> str:
-    name = "Sheet1"
-    if name not in used:
-        used.add(name)
-        return name
-    n = 2
-    while f"Sheet{n}" in used:
-        n += 1
-    name = f"Sheet{n}"
-    used.add(name)
-    return name
-
-
-def _r3(x: float | None) -> float | None:
-    return round(x, 3) if x is not None else None
-
-
-def write_beam_report(
-    output_xlsx: Path,
+def _append_detail_sheet(
+    wb: Workbook,
     plan: BeamPlan,
     quantities: list[BeamQuantities],
     *,
-    level_label: str = "Headroom level",
-) -> dict:
-    wb = Workbook()
-    used_names: set[str] = set()
-
-    total_conc = round(sum(q.concrete_m3 for q in quantities), 3)
-    total_shut = round(sum(total_shuttering_m2(q) for q in quantities), 3)
-
-    # --- Total sheet (BOQ summary) ---
-    tot = wb.active
-    tot.title = "Total"
-    tot.append(["Sl.No", "Description", "Unit", None])
-    tot.append([None, None, None, level_label])
-    tot.append([None, None, None, 1])
-    tot.append(["I", "Concrete", None, None])
-    tot.append([None, "Beam", "Cum", total_conc])
-    tot.append(["I", "Shuttering", None, None])
-    tot.append([None, "Beam", "sqm", total_shut])
-    tot["A1"].font = Font(bold=True)
-
-    # --- Detail sheet ---
-    detail_name = _detail_sheet_name(used_names)
-    ws = wb.create_sheet(detail_name)
-    header_title = plan.title
-    if "HEADROOM" not in header_title.upper():
-        header_title = "Headroom - LVL BEAMS"
-    ws.append([None, header_title])
+    total_conc: float,
+    total_shut: float,
+) -> None:
+    ws = wb.create_sheet("Sheet1")
+    ws.append([None, plan.title])
     ws["B1"].font = Font(bold=True, size=12)
     ws.append(
         [
@@ -100,9 +44,12 @@ def write_beam_report(
             "Slab tk",
             "d(m)",
             "qty(m2)",
+            "Total Shuttering",
+            "Review",
+            "Notes",
         ]
     )
-    for c in range(1, 16):
+    for c in range(1, 19):
         ws.cell(row=ws.max_row, column=c).font = Font(bold=True)
 
     for i, q in enumerate(quantities, start=1):
@@ -123,36 +70,115 @@ def write_beam_report(
                 q.slab_tk_end,
                 q.depth2_m if q.slab_tk_end is not None else q.depth_m,
                 q.side_qty2_m2,
+                total_shuttering_m2(q),
+                "Yes" if q.needs_review else "",
+                _review_notes(q.review_flags),
             ]
         )
+        if q.needs_review:
+            row = ws.max_row
+            for c in range(1, 19):
+                ws.cell(row=row, column=c).fill = _REVIEW_FILL
 
-    sum_nos = sum(q.nos for q in quantities)
-    sum_L = round(sum(q.length_m for q in quantities), 3)
-    avg_B = round(sum(q.breadth_m for q in quantities) / len(quantities), 3)
-    sum_bot = round(sum(q.bottom_shuttering_m2 for q in quantities), 3)
-    sum_side1 = round(sum(q.side_qty1_m2 for q in quantities), 3)
-    sum_side2 = round(sum(q.side_qty2_m2 for q in quantities), 3)
+    if quantities:
+        sum_nos = sum(q.nos for q in quantities)
+        sum_L = round(sum(q.length_m for q in quantities), 3)
+        avg_B = round(sum(q.breadth_m for q in quantities) / len(quantities), 3)
+        sum_bot = round(sum(q.bottom_shuttering_m2 for q in quantities), 3)
+        sum_side1 = round(sum(q.side_qty1_m2 for q in quantities), 3)
+        sum_side2 = round(sum(q.side_qty2_m2 for q in quantities), 3)
+        ws.append(
+            [
+                None,
+                "Total",
+                sum_nos,
+                sum_L,
+                avg_B,
+                None,
+                total_conc,
+                sum_bot,
+                None,
+                None,
+                None,
+                sum_side1,
+                None,
+                None,
+                sum_side2,
+                total_shut,
+            ]
+        )
+        for c in range(2, 19):
+            ws.cell(row=ws.max_row, column=c).font = Font(bold=True)
+
+
+def _append_review_sheet(wb: Workbook, quantities: list[BeamQuantities]) -> None:
+    flagged = [q for q in quantities if q.needs_review]
+    if not flagged:
+        return
+    ws = wb.create_sheet("Review")
+    ws.append(["Beam line items flagged for manual review"])
+    ws["A1"].font = Font(bold=True, size=12)
     ws.append(
         [
-            None,
-            "Terrace Lvl Beam Total",
-            sum_nos,
-            sum_L,
-            avg_B,
-            None,
-            total_conc,
-            sum_bot,
-            None,
-            0.2,
-            None,
-            sum_side1,
-            0.2,
-            None,
-            sum_side2,
+            "Sl No",
+            "Tag",
+            "L (m)",
+            "B (m)",
+            "D (m)",
+            "Concrete (m3)",
+            "Review",
+            "Notes",
         ]
     )
-    for c in range(2, 16):
+    for c in range(1, 9):
         ws.cell(row=ws.max_row, column=c).font = Font(bold=True)
+    for i, q in enumerate(flagged, start=1):
+        ws.append(
+            [
+                i,
+                q.tag,
+                q.length_m,
+                q.breadth_m,
+                q.depth_m,
+                q.concrete_m3,
+                "Yes",
+                _review_notes(q.review_flags),
+            ]
+        )
+        row = ws.max_row
+        for c in range(1, 9):
+            ws.cell(row=row, column=c).fill = _REVIEW_FILL
+
+
+def write_beam_report(
+    output_xlsx: Path,
+    plan: BeamPlan,
+    quantities: list[BeamQuantities],
+) -> dict:
+    wb = Workbook()
+
+    total_conc = round(sum(q.concrete_m3 for q in quantities), 3)
+    total_shut = round(sum(total_shuttering_m2(q) for q in quantities), 3)
+    review_count = sum(1 for q in quantities if q.needs_review)
+
+    # --- Total sheet (BOQ summary only) ---
+    tot = wb.active
+    tot.title = "Total"
+    tot.append(["Sl.No", "Description", "Unit", None])
+    tot.append(["I", "Concrete", None, None])
+    tot.append([None, "Beam", "Cum", total_conc])
+    tot.append(["I", "Shuttering", None, None])
+    tot.append([None, "Beam", "sqm", total_shut])
+    if review_count:
+        tot.append([])
+        tot.append([None, f"Review items: {review_count} (see Review sheet)", None, None])
+    tot["A1"].font = Font(bold=True)
+
+    _append_detail_sheet(wb, plan, quantities, total_conc=total_conc, total_shut=total_shut)
+    _append_review_sheet(wb, quantities)
+
+    if "Sheet1" not in wb.sheetnames:
+        raise RuntimeError("Beam Excel report is missing the Sheet1 detail tab")
 
     wb.save(output_xlsx)
 
@@ -161,6 +187,8 @@ def write_beam_report(
         "beams_detected": len(quantities),
         "total_concrete_m3": total_conc,
         "total_shuttering_m2": total_shut,
+        "review_items": review_count,
+        "excel_sheets": list(wb.sheetnames),
         "beams": [
             {
                 "tag": q.tag,
@@ -169,6 +197,8 @@ def write_beam_report(
                 "depth_m": q.depth_m,
                 "concrete_m3": q.concrete_m3,
                 "shuttering_m2": total_shuttering_m2(q),
+                "needs_review": q.needs_review,
+                "review_flags": q.review_flags,
             }
             for q in quantities
         ],

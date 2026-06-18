@@ -21,6 +21,9 @@ for p in (_SLAB_SRC, _BEAM_SRC):
 
 from flask import Flask, jsonify, render_template, request, send_file  # noqa: E402
 
+import importlib
+
+import beam_dxf.pipeline as _beam_pipeline  # noqa: E402
 from beam_dxf.pipeline import run_beam_report  # noqa: E402
 from slab_dxf.web_pipeline import RunOptions, analyze, finalize  # noqa: E402
 
@@ -150,6 +153,50 @@ def api_slab_finalize():
     )
 
 
+@app.route("/api/beam/llm-status")
+def api_beam_llm_status():
+    from beam_dxf import deepseek_client as ds
+
+    import time
+
+    out = {
+        "configured": ds.is_configured(),
+        "model": ds.model_name(),
+        "api_ok": False,
+        "latency_s": None,
+        "error": None,
+    }
+    if not out["configured"]:
+        out["error"] = "DEEPSEEK_API_KEY not set (repo-root .env)"
+        return jsonify(out)
+    t0 = time.perf_counter()
+    try:
+        ds._call_deepseek(
+            [{"role": "user", "content": 'Reply JSON only: {"ok": true}'}],
+            max_tokens=24,
+            timeout_s=20,
+            max_retries=1,
+        )
+        out["api_ok"] = True
+        out["latency_s"] = round(time.perf_counter() - t0, 2)
+    except Exception as ex:
+        out["error"] = str(ex)
+    return jsonify(out)
+
+
+def _truthy_form(v) -> bool:
+    return str(v).lower() in ("1", "true", "on", "yes")
+
+
+def _run_beam_report_live(*args, **kwargs):
+    """Reload beam modules so code edits apply without restarting Flask."""
+    import beam_dxf.report
+
+    importlib.reload(beam_dxf.report)
+    importlib.reload(_beam_pipeline)
+    return _beam_pipeline.run_beam_report(*args, **kwargs)
+
+
 @app.route("/api/beam/estimate", methods=["POST"])
 def api_beam_estimate():
     result = _save_dxf_upload()
@@ -165,15 +212,17 @@ def api_beam_estimate():
         depth = float(form.get("default_depth_mm") or 600) / 1000.0
     except (TypeError, ValueError):
         depth = 0.6
+    use_llm = _truthy_form(form.get("use_llm", False))
 
     out_name = Path(original_name).stem + "_estimate.xlsx"
     output_xlsx = work_dir / out_name
     try:
-        summary = run_beam_report(
+        summary = _run_beam_report_live(
             dxf_path,
             output_xlsx,
             default_breadth_m=breadth,
             default_depth_m=depth,
+            use_llm=use_llm,
         )
     except Exception as ex:
         return jsonify({"error": f"{type(ex).__name__}: {ex}"}), 500
@@ -192,6 +241,7 @@ def api_beam_estimate():
             "job_id": job_id,
             "summary": summary,
             "download_url": f"/api/download/{job_id}",
+            "options": {"use_llm": use_llm},
         }
     )
 

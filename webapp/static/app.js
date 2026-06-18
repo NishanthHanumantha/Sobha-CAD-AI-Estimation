@@ -254,6 +254,7 @@ setupDrop("beam-drop", "beam-file", "beam-drop-text", "btn-beam-estimate", (f) =
 function beamForm() {
   const fd = new FormData();
   fd.append("dxf", BEAM.file);
+  fd.append("use_llm", $("beam_use_llm").checked);
   fd.append("default_breadth_mm", $("default_breadth_mm").value || "200");
   fd.append("default_depth_mm", $("default_depth_mm").value || "600");
   return fd;
@@ -282,11 +283,25 @@ $("btn-beam-estimate").addEventListener("click", async () => {
 });
 
 function renderBeamResult(s) {
-  $("beam-final-stats").innerHTML = statBlocks([
+  const llm = s.llm || {};
+  const llmBits = [];
+  if (s.use_llm) {
+    if (llm.slab_thickness) llmBits.push("slab thickness");
+    if (llm.section_labels) llmBits.push(`${llm.section_labels} label fix(es)`);
+    if (llm.section_guidance) llmBits.push(`${llm.section_guidance} section estimate(s)`);
+  }
+  const stats = [
     ["Beams", s.beams_detected],
     ["Concrete m³", s.total_concrete_m3],
     ["Shuttering m²", s.total_shuttering_m2],
-  ]);
+  ];
+  if (s.use_llm) {
+    stats.push(["LLM", llmBits.length ? llmBits.join(", ") : "enabled (no changes)"]);
+  }
+  if (s.excel_sheets && s.excel_sheets.length) {
+    stats.push(["Excel sheets", s.excel_sheets.join(", ")]);
+  }
+  $("beam-final-stats").innerHTML = statBlocks(stats);
   const beams = (s.beams || []).slice(0, 30);
   const rows = beams.map((b) => `
     <tr><td>${escapeHtml(b.tag)}</td>

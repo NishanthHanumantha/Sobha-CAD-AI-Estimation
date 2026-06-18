@@ -1,0 +1,24 @@
+# Secrets
+.env
+*.env
+**/.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generated outputs
+Output/
+Output*/
+Outputs/
+.web_jobs/
+
+# Reference drawings (add locally; often large)
+data reference/**/*.dxf
+
+# OS / editor
+Thumbs.db
+~$*

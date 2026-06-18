@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .beam_extract import BeamSegment
 
@@ -21,6 +21,8 @@ class BeamQuantities:
     slab_tk_end: float | None
     depth1_m: float | None
     depth2_m: float | None
+    review_flags: list[str] = field(default_factory=list)
+    needs_review: bool = False
 
 
 def _side_qty(nos: int, length_m: float, depth_m: float) -> float:

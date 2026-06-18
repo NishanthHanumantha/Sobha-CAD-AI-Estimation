@@ -8,7 +8,7 @@ import ezdxf
 from ezdxf.document import Drawing
 
 from .geometry import Bounds, MM_TO_M
-from .viewport import _clean_text
+from .viewport import _clean_text, clean_plan_title
 
 BEAM_LAYERS = frozenset({"STR-BEAM", "S-BEAM"})
 IDEN_LAYER = "S-BEAM-IDEN"
@@ -38,6 +38,9 @@ class BeamSegment:
     end: tuple[float, float] = (0.0, 0.0)
     slab_tk_start: float | None = None
     slab_tk_end: float | None = None
+    section_from_label: bool = False
+    section_from_llm: bool = False
+    label_distance_m: float | None = None
 
 
 @dataclass
@@ -57,6 +60,21 @@ class _Edge:
     mx: float
     my: float
     is_arc: bool = False
+
+
+def _expand_entity(entity):
+    """Yield one entity or its block contents transformed to WCS."""
+    if entity.dxftype() != "INSERT":
+        yield entity
+        return
+    for virtual in entity.virtual_entities():
+        yield from _expand_entity(virtual)
+
+
+def _iter_entities(doc: Drawing):
+    """Modelspace entities, expanding INSERT blocks (nested plans)."""
+    for entity in doc.modelspace():
+        yield from _expand_entity(entity)
 
 
 def _entity_geom(e):
@@ -295,7 +313,7 @@ def _smart_merge(edges: list[_Edge]) -> list[_Edge]:
 
 def _parse_section_labels(doc: Drawing):
     out = []
-    for e in doc.modelspace():
+    for e in _iter_entities(doc):
         if e.dxf.layer != IDEN_LAYER or e.dxftype() not in ("TEXT", "MTEXT"):
             continue
         m = _SECTION_RE.search(_clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text))
@@ -306,20 +324,24 @@ def _parse_section_labels(doc: Drawing):
 
 
 def _nearest_section(x, y, labels, max_dist_mm=120_000.0):
-    best, best_d = (0.2, 0.6), float("inf")
+    best: tuple[float, float] | None = None
+    best_d = float("inf")
     for lx, ly, b_m, d_m in labels:
         d = math.hypot(x - lx, y - ly)
         if d < best_d and d <= max_dist_mm:
             best_d, best = d, (b_m, d_m)
-    return best
+    if best is None:
+        return None, None, False, None
+    return best[0], best[1], True, best_d / MM_TO_M
 
 
 def _find_plan_title(doc: Drawing):
     titles = []
-    for e in doc.modelspace():
+    for e in _iter_entities(doc):
         if e.dxftype() not in ("TEXT", "MTEXT"):
             continue
-        s = _clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text)
+        raw = e.dxf.text if e.dxftype() == "TEXT" else e.text
+        s = clean_plan_title(raw)
         su = s.upper()
         if any(t in su for t in _PLAN_TOKENS) and any(t in su for t in _FLOOR_TOKENS):
             if not any(t in su for t in _EXCLUDE_TOKENS):
@@ -332,7 +354,7 @@ def _find_plan_title(doc: Drawing):
 
 def _plan_bounds(doc: Drawing, margin_mm=80_000.0) -> Bounds:
     xs, ys = [], []
-    for e in doc.modelspace():
+    for e in _iter_entities(doc):
         if e.dxf.layer not in BEAM_LAYERS and e.dxf.layer != IDEN_LAYER:
             continue
         if e.dxftype() == "LINE":
@@ -346,7 +368,7 @@ def _plan_bounds(doc: Drawing, margin_mm=80_000.0) -> Bounds:
 
 def _slab_tag_points(doc: Drawing) -> list[tuple[float, float]]:
     pts = []
-    for e in doc.modelspace():
+    for e in _iter_entities(doc):
         if e.dxftype() not in ("TEXT", "MTEXT"):
             continue
         if re.fullmatch(r"S\d{1,3}", _clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text).strip(), re.I):
@@ -396,15 +418,21 @@ def extract_beam_plan(
     default_breadth_m: float = 0.2,
     default_depth_m: float = 0.6,
     default_slab_tk_m: float | None = 0.2,
+    use_llm: bool = False,
+    llm_log=None,
 ) -> BeamPlan:
     title, title_xy = _find_plan_title(doc)
     bounds = _plan_bounds(doc)
     labels = _parse_section_labels(doc)
+    if use_llm:
+        from . import beam_llm
+
+        labels = beam_llm.supplement_section_labels(doc, labels, log=llm_log)
     slab_pts = _slab_tag_points(doc)
     tk = default_slab_tk_m or 0.2
 
     line_items, arc_items = [], []
-    for e in doc.modelspace():
+    for e in _iter_entities(doc):
         if e.dxf.layer not in BEAM_LAYERS or e.dxftype() not in ("LINE", "ARC"):
             continue
         L, (mx, my), ang, start, end = _entity_geom(e)
@@ -426,7 +454,7 @@ def extract_beam_plan(
 
     beams: list[BeamSegment] = []
     for seg in merged:
-        b_m, d_m = _nearest_section(seg.mx, seg.my, labels)
+        b_m, d_m, from_label, label_dist = _nearest_section(seg.mx, seg.my, labels)
         tk_start, tk_end = _assign_slab_tk(
             seg.start, seg.end, slab_pts, tk, length_m=seg.length_m
         )
@@ -434,14 +462,42 @@ def extract_beam_plan(
             BeamSegment(
                 length_m=round(seg.length_m, 3),
                 centroid=(seg.mx, seg.my),
-                breadth_m=b_m or default_breadth_m,
-                depth_m=d_m or default_depth_m,
+                breadth_m=b_m if b_m is not None else default_breadth_m,
+                depth_m=d_m if d_m is not None else default_depth_m,
                 start=seg.start,
                 end=seg.end,
                 slab_tk_start=tk_start,
                 slab_tk_end=tk_end,
+                section_from_label=from_label,
+                label_distance_m=label_dist,
             )
         )
+    if use_llm:
+        from . import beam_llm
+
+        known = [(b.breadth_m, b.depth_m) for b in beams if b.section_from_label]
+        for beam in beams:
+            if beam.section_from_label:
+                continue
+            proposed = beam_llm.propose_beam_section(
+                length_m=beam.length_m,
+                neighbour_sections=known,
+                default_breadth_m=default_breadth_m,
+                default_depth_m=default_depth_m,
+            )
+            if proposed is None:
+                continue
+            b_m, d_m = proposed
+            beam.breadth_m = b_m
+            beam.depth_m = d_m
+            beam.section_from_label = True
+            beam.section_from_llm = True
+            known.append((b_m, d_m))
+            if llm_log is not None:
+                llm_log.section_guidance += 1
+                llm_log.notes.append(
+                    f"L={beam.length_m} m section assumed {b_m}×{d_m} m (no IDEN label)"
+                )
     return BeamPlan(title=title, title_xy=title_xy, bounds=bounds, beams=beams)
 
 

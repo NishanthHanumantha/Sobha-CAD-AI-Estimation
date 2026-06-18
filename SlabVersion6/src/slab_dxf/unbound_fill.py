@@ -418,6 +418,7 @@ def fill_unbound_slabs(
                 poly_area_m2=sibling.poly_area_m2,
                 tag_x=rec.tag_x,
                 tag_y=rec.tag_y,
+                bind_distance_m=sibling.bind_distance_m,
             )
             entry["source"] = "sibling_tag"
             entry["auto_eligible"] = True
@@ -439,6 +440,7 @@ def fill_unbound_slabs(
                     poly_area_m2=near.poly_area_m2,
                     tag_x=rec.tag_x,
                     tag_y=rec.tag_y,
+                    bind_distance_m=dist,
                 )
                 bindings[i] = TagBinding(
                     tag.tag,
