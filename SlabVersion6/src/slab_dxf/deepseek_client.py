@@ -1,9 +1,11 @@
 """
-Optional DeepSeek LLM helper for the slab estimator (SlabVersion4).
+DeepSeek LLM helper for the slab estimator (SlabVersion6).
 
-This module is a *scaffold*: it is fully standalone and is NOT wired into the
-estimation pipeline yet. It exists so the three planned LLM-assisted features
-can be built and tested in isolation, and enabled later behind a flag.
+Wired into the estimation pipeline when ``use_llm`` is enabled and
+``DEEPSEEK_API_KEY`` is set. Call sites: ``dxf_only.py`` (thickness, tag
+correction, framing guidance), ``orphan_fill.py`` (orphan tag mapping),
+``unbound_fill.py`` (unbound slab resolution). The web UI passes ``use_llm``
+from the checkbox via ``web_pipeline.py``; CLI uses ``--use-llm``.
 
 Design rules (must hold for every helper here):
   * The LLM only ever touches TEXT / NAMING / ASSUMPTIONS - never geometry,
