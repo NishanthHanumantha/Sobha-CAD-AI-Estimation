@@ -190,8 +190,16 @@ def _truthy_form(v) -> bool:
 
 def _run_beam_report_live(*args, **kwargs):
     """Reload beam modules so code edits apply without restarting Flask."""
+    import beam_dxf.assumptions
+    import beam_dxf.beam_extract
+    import beam_dxf.beam_llm
     import beam_dxf.report
+    import beam_dxf.review
 
+    importlib.reload(beam_dxf.assumptions)
+    importlib.reload(beam_dxf.beam_llm)
+    importlib.reload(beam_dxf.beam_extract)
+    importlib.reload(beam_dxf.review)
     importlib.reload(beam_dxf.report)
     importlib.reload(_beam_pipeline)
     return _beam_pipeline.run_beam_report(*args, **kwargs)

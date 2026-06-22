@@ -29,6 +29,16 @@ _TARGET_BEAM_COUNT = 24  # calibration merge only for small test drawings
 
 
 @dataclass
+class SectionLabel:
+    x: float
+    y: float
+    breadth_m: float
+    depth_m: float
+    raw_text: str = ""
+    source: str = "regex"  # regex | llm_fix
+
+
+@dataclass
 class BeamSegment:
     length_m: float
     centroid: tuple[float, float]
@@ -40,6 +50,8 @@ class BeamSegment:
     slab_tk_end: float | None = None
     section_from_label: bool = False
     section_from_llm: bool = False
+    section_llm_kind: str | None = None  # label_fix | no_label
+    section_label_raw: str | None = None
     label_distance_m: float | None = None
 
 
@@ -311,28 +323,67 @@ def _smart_merge(edges: list[_Edge]) -> list[_Edge]:
     return edges
 
 
-def _parse_section_labels(doc: Drawing):
-    out = []
+def _parse_section_labels(doc: Drawing) -> list[SectionLabel]:
+    out: list[SectionLabel] = []
     for e in _iter_entities(doc):
         if e.dxf.layer != IDEN_LAYER or e.dxftype() not in ("TEXT", "MTEXT"):
             continue
-        m = _SECTION_RE.search(_clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text))
+        raw = _clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text)
+        m = _SECTION_RE.search(raw)
         if m:
             ins = e.dxf.insert
-            out.append((ins.x, ins.y, int(m.group(1)) / MM_TO_M, int(m.group(2)) / MM_TO_M))
+            out.append(
+                SectionLabel(
+                    ins.x,
+                    ins.y,
+                    int(m.group(1)) / MM_TO_M,
+                    int(m.group(2)) / MM_TO_M,
+                    raw_text=raw,
+                    source="regex",
+                )
+            )
     return out
 
 
-def _nearest_section(x, y, labels, max_dist_mm=120_000.0):
-    best: tuple[float, float] | None = None
+def _nearest_section(
+    x: float,
+    y: float,
+    labels: list[SectionLabel],
+    max_dist_mm: float = 120_000.0,
+) -> tuple[float | None, float | None, bool, float | None, SectionLabel | None]:
+    best: SectionLabel | None = None
     best_d = float("inf")
-    for lx, ly, b_m, d_m in labels:
-        d = math.hypot(x - lx, y - ly)
+    for lab in labels:
+        d = math.hypot(x - lab.x, y - lab.y)
         if d < best_d and d <= max_dist_mm:
-            best_d, best = d, (b_m, d_m)
+            best_d, best = d, lab
     if best is None:
-        return None, None, False, None
-    return best[0], best[1], True, best_d / MM_TO_M
+        return None, None, False, None, None
+    return best.breadth_m, best.depth_m, True, best_d / MM_TO_M, best
+
+
+def _nearest_iden_text(
+    x: float,
+    y: float,
+    doc: Drawing,
+    max_dist_mm: float = 120_000.0,
+) -> tuple[str | None, float | None]:
+    """Nearest S-BEAM-IDEN text (even if not a valid B×D label)."""
+    best_raw: str | None = None
+    best_d = float("inf")
+    for e in _iter_entities(doc):
+        if e.dxf.layer != IDEN_LAYER or e.dxftype() not in ("TEXT", "MTEXT"):
+            continue
+        raw = _clean_text(e.dxf.text if e.dxftype() == "TEXT" else e.text)
+        if not raw:
+            continue
+        ins = e.dxf.insert
+        d = math.hypot(x - ins.x, y - ins.y)
+        if d < best_d and d <= max_dist_mm:
+            best_d, best_raw = d, raw
+    if best_raw is None:
+        return None, None
+    return best_raw, best_d / MM_TO_M
 
 
 def _find_plan_title(doc: Drawing):
@@ -424,10 +475,6 @@ def extract_beam_plan(
     title, title_xy = _find_plan_title(doc)
     bounds = _plan_bounds(doc)
     labels = _parse_section_labels(doc)
-    if use_llm:
-        from . import beam_llm
-
-        labels = beam_llm.supplement_section_labels(doc, labels, log=llm_log)
     slab_pts = _slab_tag_points(doc)
     tk = default_slab_tk_m or 0.2
 
@@ -453,50 +500,137 @@ def extract_beam_plan(
     merged.sort(key=lambda e: (-e.my, e.mx))
 
     beams: list[BeamSegment] = []
+    known_sections: list[tuple[float, float]] = []
     for seg in merged:
-        b_m, d_m, from_label, label_dist = _nearest_section(seg.mx, seg.my, labels)
+        b_m: float | None = None
+        d_m: float | None = None
+        from_label = False
+        label_dist: float | None = None
+        label_raw: str | None = None
+        from_llm = False
+        llm_kind: str | None = None
+
+        if use_llm:
+            from . import beam_llm
+
+            near_raw, near_dist = _nearest_iden_text(seg.mx, seg.my, doc)
+            if near_raw:
+                parsed = beam_llm.parse_section_from_iden_text(
+                    near_raw, use_llm=use_llm, log=llm_log
+                )
+                if parsed:
+                    b_m, d_m, src, _ = parsed
+                    from_label = True
+                    label_dist = near_dist
+                    label_raw = near_raw
+                    if src in ("heuristic", "llm_fix"):
+                        from_llm = True
+                        llm_kind = "label_fix"
+                elif beam_llm.is_bare_b_label(near_raw):
+                    b_m, d_m, _ = beam_llm.assume_section_for_bare_label(
+                        length_m=seg.length_m,
+                        raw=near_raw,
+                        neighbour_sections=known_sections or [
+                            (lab.breadth_m, lab.depth_m) for lab in labels
+                        ],
+                        default_breadth_m=default_breadth_m,
+                        default_depth_m=default_depth_m,
+                        use_llm=use_llm,
+                        log=llm_log,
+                    )
+                    from_label = True
+                    from_llm = True
+                    llm_kind = "no_label"
+                    label_dist = near_dist
+                    label_raw = near_raw
+
+        if b_m is None:
+            b_m, d_m, from_label, label_dist, matched = _nearest_section(
+                seg.mx, seg.my, labels
+            )
+            label_raw = matched.raw_text if matched else None
+            if matched and matched.source == "llm_fix":
+                from_llm = True
+                llm_kind = "label_fix"
+
         tk_start, tk_end = _assign_slab_tk(
             seg.start, seg.end, slab_pts, tk, length_m=seg.length_m
         )
-        beams.append(
-            BeamSegment(
-                length_m=round(seg.length_m, 3),
-                centroid=(seg.mx, seg.my),
-                breadth_m=b_m if b_m is not None else default_breadth_m,
-                depth_m=d_m if d_m is not None else default_depth_m,
-                start=seg.start,
-                end=seg.end,
-                slab_tk_start=tk_start,
-                slab_tk_end=tk_end,
-                section_from_label=from_label,
-                label_distance_m=label_dist,
-            )
+        beam = BeamSegment(
+            length_m=round(seg.length_m, 3),
+            centroid=(seg.mx, seg.my),
+            breadth_m=b_m if b_m is not None else default_breadth_m,
+            depth_m=d_m if d_m is not None else default_depth_m,
+            start=seg.start,
+            end=seg.end,
+            slab_tk_start=tk_start,
+            slab_tk_end=tk_end,
+            section_from_label=from_label,
+            section_from_llm=from_llm,
+            section_llm_kind=llm_kind,
+            section_label_raw=label_raw,
+            label_distance_m=label_dist,
         )
+        beams.append(beam)
+        if beam.section_from_label:
+            known_sections.append((beam.breadth_m, beam.depth_m))
+
     if use_llm:
         from . import beam_llm
 
-        known = [(b.breadth_m, b.depth_m) for b in beams if b.section_from_label]
         for beam in beams:
             if beam.section_from_label:
                 continue
-            proposed = beam_llm.propose_beam_section(
+            near_raw, _ = _nearest_iden_text(beam.centroid[0], beam.centroid[1], doc)
+            proposed, rationale = beam_llm.propose_beam_section(
                 length_m=beam.length_m,
-                neighbour_sections=known,
+                neighbour_sections=known_sections,
                 default_breadth_m=default_breadth_m,
                 default_depth_m=default_depth_m,
+                nearest_label=near_raw,
             )
             if proposed is None:
+                beam.breadth_m = default_breadth_m
+                beam.depth_m = default_depth_m
+                beam.section_from_llm = True
+                beam.section_llm_kind = "no_label"
+                if near_raw:
+                    beam.section_label_raw = near_raw
+                rationale = rationale or "No valid section label nearby; using default."
+                if llm_log is not None:
+                    llm_log.section_guidance += 1
+                    llm_log.section_estimates.append(
+                        {
+                            "length_m": beam.length_m,
+                            "breadth_m": default_breadth_m,
+                            "depth_m": default_depth_m,
+                            "nearest_label": near_raw,
+                            "rationale": rationale,
+                        }
+                    )
                 continue
             b_m, d_m = proposed
             beam.breadth_m = b_m
             beam.depth_m = d_m
             beam.section_from_label = True
             beam.section_from_llm = True
-            known.append((b_m, d_m))
+            beam.section_llm_kind = "no_label"
+            if near_raw:
+                beam.section_label_raw = near_raw
+            known_sections.append((b_m, d_m))
             if llm_log is not None:
                 llm_log.section_guidance += 1
+                entry = {
+                    "length_m": beam.length_m,
+                    "breadth_m": b_m,
+                    "depth_m": d_m,
+                    "nearest_label": near_raw,
+                    "rationale": rationale,
+                }
+                llm_log.section_estimates.append(entry)
                 llm_log.notes.append(
-                    f"L={beam.length_m} m section assumed {b_m}×{d_m} m (no IDEN label)"
+                    f"L={beam.length_m} m: label {near_raw!r} → assumed "
+                    f"{int(b_m * 1000)}×{int(d_m * 1000)} mm"
                 )
     return BeamPlan(title=title, title_xy=title_xy, bounds=bounds, beams=beams)
 

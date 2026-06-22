@@ -88,6 +88,8 @@
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0b3a52; color: var(--accent); }
   .pill.auto { background: #0b3d27; color: var(--accent2); }
   .pill.warn { background: #3d2f08; color: var(--warn); }
+  .pill.llm { background: #4a3800; color: #ffe699; }
+  tr.llm-row td { background: rgba(255, 230, 153, 0.12); }
   .rationale { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
   .mm-input { width: 110px; }
   .area-input { margin-top: 8px; }
@@ -202,8 +204,9 @@
   <div class="card hidden" id="beam-card-done">
     <h2><span class="step-num">2</span>Result</h2>
     <div class="stats" id="beam-final-stats"></div>
-    <details>
-      <summary class="muted" style="cursor:pointer;margin:8px 0">Per-beam preview (first 30)</summary>
+    <div id="beam-assumptions" class="hidden"></div>
+    <details open>
+      <summary class="muted" style="cursor:pointer;margin:8px 0">Per-beam preview</summary>
       <div id="beams-table"></div>
     </details>
     <a class="dl" id="beam-download-link" href="#">Download Excel</a>

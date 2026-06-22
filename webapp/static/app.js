@@ -284,35 +284,88 @@ $("btn-beam-estimate").addEventListener("click", async () => {
 
 function renderBeamResult(s) {
   const llm = s.llm || {};
-  const llmBits = [];
-  if (s.use_llm) {
-    if (llm.slab_thickness) llmBits.push("slab thickness");
-    if (llm.section_labels) llmBits.push(`${llm.section_labels} label fix(es)`);
-    if (llm.section_guidance) llmBits.push(`${llm.section_guidance} section estimate(s)`);
-  }
+  const asm = s.assumptions || llm.slab_thickness_info ? (s.assumptions || {}) : {};
+  const stInfo = asm.slab_thickness || llm.slab_thickness_info;
   const stats = [
     ["Beams", s.beams_detected],
     ["Concrete m³", s.total_concrete_m3],
     ["Shuttering m²", s.total_shuttering_m2],
   ];
-  if (s.use_llm) {
-    stats.push(["LLM", llmBits.length ? llmBits.join(", ") : "enabled (no changes)"]);
+  if (s.review_items != null) stats.push(["Review items", s.review_items]);
+  if (s.llm_review_items != null && s.llm_review_items > 0) {
+    stats.push(["LLM assumptions", s.llm_review_items]);
   }
   if (s.excel_sheets && s.excel_sheets.length) {
     stats.push(["Excel sheets", s.excel_sheets.join(", ")]);
   }
   $("beam-final-stats").innerHTML = statBlocks(stats);
-  const beams = (s.beams || []).slice(0, 30);
-  const rows = beams.map((b) => `
-    <tr><td>${escapeHtml(b.tag)}</td>
+
+  const asmBits = [];
+  if (stInfo && stInfo.from_drawing === false) {
+    const srcLabel = stInfo.source === "llm" ? "LLM assumed" : "Assumed (default)";
+    asmBits.push(`
+      <div class="item">
+        <div class="hd"><strong>Case 1 — Slab thickness (shuttering deduction)</strong>
+          <span class="pill llm">${srcLabel}</span></div>
+        <div class="rationale"><b>${stInfo.value_mm} mm</b> — no thickness note on drawing.
+        ${stInfo.rationale ? escapeHtml(stInfo.rationale) : ""}</div>
+      </div>`);
+  } else if (stInfo && stInfo.source === "dxf_note") {
+    asmBits.push(`
+      <div class="item">
+        <div class="hd"><strong>Slab thickness</strong><span class="pill auto">From drawing</span></div>
+        <div class="rationale">${stInfo.value_mm} mm read from DXF note.</div>
+      </div>`);
+  }
+  const fixes = asm.section_label_fixes || llm.section_label_fixes || [];
+  fixes.forEach((f) => {
+    asmBits.push(`
+      <div class="item">
+        <div class="hd"><strong>Case 2 — Section label corrected</strong>
+          <span class="pill llm">Review</span></div>
+        <div class="rationale">${escapeHtml(f.raw_label)} → <b>${escapeHtml(f.corrected || "")}</b>
+        ${f.rationale ? " — " + escapeHtml(f.rationale) : ""}</div>
+      </div>`);
+  });
+  const ests = asm.section_estimates || llm.section_estimates || [];
+  ests.forEach((e) => {
+    const bmm = Math.round((e.breadth_m || 0) * 1000);
+    const dmm = Math.round((e.depth_m || 0) * 1000);
+    asmBits.push(`
+      <div class="item">
+        <div class="hd"><strong>Case 3 — Section assumed (no valid label)</strong>
+          <span class="pill llm">LLM</span></div>
+        <div class="rationale">Label ${escapeHtml(e.nearest_label || "—")} → assumed <b>B(${bmm}×${dmm})</b>
+        at L=${e.length_m} m${e.rationale ? " — " + escapeHtml(e.rationale) : ""}</div>
+      </div>`);
+  });
+  const asmEl = $("beam-assumptions");
+  if (asmBits.length) {
+    asmEl.innerHTML = `<h3 style="margin:14px 0 8px;font-size:14px">Assumptions &amp; LLM review</h3>${asmBits.join("")}`;
+    show("beam-assumptions");
+  } else {
+    asmEl.innerHTML = "";
+    hide("beam-assumptions");
+  }
+
+  const beams = s.beams || [];
+  const rows = beams.map((b) => {
+    const cls = b.llm_assumption ? ' class="llm-row"' : "";
+    const notes = (b.review_flags || []).join("; ");
+    return `<tr${cls}>
+        <td>${escapeHtml(b.tag)}</td>
         <td class="num">${b.length_m}</td>
         <td class="num">${b.breadth_m}</td>
         <td class="num">${b.depth_m}</td>
         <td class="num">${b.concrete_m3}</td>
-        <td class="num">${b.shuttering_m2}</td></tr>`).join("");
+        <td class="num">${b.shuttering_m2}</td>
+        <td>${b.needs_review ? '<span class="pill warn">Review</span>' : ""}</td>
+        <td class="rationale">${escapeHtml(notes)}</td></tr>`;
+  }).join("");
   $("beams-table").innerHTML = `<table><thead><tr>
       <th>Tag</th><th class="num">L m</th><th class="num">B m</th>
       <th class="num">D m</th><th class="num">Conc m³</th><th class="num">Shut m²</th>
+      <th>Review</th><th>Notes</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -321,6 +374,8 @@ $("btn-restart-beam").addEventListener("click", () => {
   $("beam-drop-text").innerHTML = 'Drag a <b>.dxf</b> here, or <b>click to browse</b>';
   $("btn-beam-estimate").disabled = true;
   $("beam-file").value = "";
+  $("beam-assumptions").innerHTML = "";
+  hide("beam-assumptions");
   show("beam-card-upload");
   hide("beam-card-done");
 });
